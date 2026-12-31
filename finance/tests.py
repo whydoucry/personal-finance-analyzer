@@ -3,8 +3,9 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.test import TestCase
+from django.urls import reverse
 
-from .forms import BudgetForm, TransactionForm
+from .forms import BudgetForm, CategoryForm, TransactionForm
 from .models import Account, Budget, Category, Transaction
 from .services import BudgetAnalyzer
 
@@ -135,6 +136,35 @@ class FinanceFormTests(TestCase):
         self.assertFalse(form.is_valid())
         self.assertIn("category", form.errors)
 
+    def test_budget_form_validates_duplicate_period_before_save(self):
+        Budget.objects.create(
+            owner=self.user,
+            category=self.category,
+            year=2026,
+            month=12,
+            limit_amount=Decimal("1000.00"),
+        )
+        form = BudgetForm(
+            data={
+                "category": self.category.pk,
+                "year": 2026,
+                "month": 12,
+                "limit_amount": "1500.00",
+            },
+            user=self.user,
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("__all__", form.errors)
+
+    def test_category_form_validates_duplicate_name_for_current_user(self):
+        form = CategoryForm(
+            data={"name": "Продукты", "kind": Category.Kind.EXPENSE},
+            user=self.user,
+        )
+
+        self.assertFalse(form.is_valid())
+
 
 class BudgetAnalyzerTests(TestCase):
     def setUp(self):
@@ -210,6 +240,7 @@ class BudgetAnalyzerTests(TestCase):
         self.assertEqual(result.balance, Decimal("95000.00"))
         self.assertEqual(spending["Продукты"].remaining, Decimal("-500.00"))
         self.assertTrue(spending["Продукты"].is_over_budget)
+        self.assertEqual(spending["Продукты"].over_by, Decimal("500.00"))
         self.assertEqual(spending["Транспорт"].remaining, Decimal("1000.00"))
         self.assertFalse(spending["Транспорт"].is_over_budget)
 
@@ -252,3 +283,101 @@ class BudgetAnalyzerTests(TestCase):
         self.assertEqual(result.balance, Decimal("0.00"))
         self.assertFalse(result.forecast.available)
         self.assertEqual(result.forecast.source_months, ())
+
+
+class FinancePageTests(TestCase):
+    def setUp(self):
+        user_model = get_user_model()
+        self.user = user_model.objects.create_user(username="alice", password="safe-pass")
+        self.account = Account.objects.create(owner=self.user, name="Основной")
+        self.category = Category.objects.create(
+            owner=self.user,
+            name="Продукты",
+            kind=Category.Kind.EXPENSE,
+        )
+
+    def test_dashboard_requires_login(self):
+        response = self.client.get(reverse("dashboard"))
+
+        self.assertRedirects(
+            response,
+            f"{reverse('login')}?next={reverse('dashboard')}",
+        )
+
+    def test_registration_logs_in_new_user(self):
+        response = self.client.post(
+            reverse("register"),
+            {
+                "username": "new-user",
+                "email": "new@example.com",
+                "password1": "AQuiteLong-Generated-Passphrase-981!",
+                "password2": "AQuiteLong-Generated-Passphrase-981!",
+            },
+        )
+
+        self.assertRedirects(response, reverse("dashboard"))
+        self.assertTrue(
+            get_user_model().objects.filter(username="new-user").exists()
+        )
+        self.assertEqual(
+            int(self.client.session["_auth_user_id"]),
+            get_user_model().objects.get(username="new-user").pk,
+        )
+
+    def test_dashboard_shows_clear_empty_state_and_setup_links(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("dashboard"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Привет, alice!")
+        self.assertContains(response, "Доходы")
+        self.assertContains(response, "Расходы")
+        self.assertContains(response, "недостаточно истории для прогноза")
+        self.assertContains(response, reverse("transaction-create"))
+
+    def test_transaction_page_saves_operation_for_signed_in_user(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("transaction-create"),
+            {
+                "account": self.account.pk,
+                "category": self.category.pk,
+                "amount": "450.00",
+                "date": "2026-12-30",
+                "description": "Покупки",
+            },
+        )
+
+        self.assertRedirects(response, reverse("dashboard"))
+        transaction = Transaction.objects.get(description="Покупки")
+        self.assertEqual(transaction.owner, self.user)
+
+    def test_dashboard_renders_budget_status_and_forecast(self):
+        Budget.objects.create(
+            owner=self.user,
+            category=self.category,
+            year=2026,
+            month=12,
+            limit_amount=Decimal("300.00"),
+        )
+        for month, amount in ((10, "100.00"), (11, "200.00"), (12, "450.00")):
+            Transaction.objects.create(
+                owner=self.user,
+                account=self.account,
+                category=self.category,
+                amount=Decimal(amount),
+                date=f"2026-{month:02d}-10",
+            )
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse("dashboard"),
+            {"year": "2026", "month": "12"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Превышение")
+        self.assertContains(response, "Продукты")
+        self.assertContains(response, "250")

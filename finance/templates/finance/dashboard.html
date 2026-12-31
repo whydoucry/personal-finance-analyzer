@@ -1,0 +1,171 @@
+{% extends "finance/base.html" %}
+
+{% block title %}Обзор бюджета — Мой бюджет{% endblock %}
+
+{% block content %}
+    <section class="page-heading">
+        <div>
+            <p class="eyebrow">Личный финансовый обзор</p>
+            <h1>Привет, {{ user.username }}!</h1>
+            <p class="muted">Здесь собраны твои доходы, расходы и ориентир на следующий месяц.</p>
+        </div>
+        <div class="heading-actions">
+            <a class="button button-primary" href="{% url 'transaction-create' %}">＋ Добавить операцию</a>
+            <a class="button button-quiet" href="{% url 'account-create' %}">Счёт</a>
+            <a class="button button-quiet" href="{% url 'category-create' %}">Категория</a>
+            <a class="button button-quiet" href="{% url 'budget-create' %}">Лимит</a>
+        </div>
+    </section>
+
+    {% if accounts_count == 0 or categories_count == 0 %}
+        <section class="setup-card">
+            <div>
+                <p class="eyebrow">Быстрый старт</p>
+                <h2>Подготовь учёт — это займёт минуту</h2>
+                <p class="muted">Сначала добавь счёт и категории, затем вноси операции.</p>
+            </div>
+            <div class="setup-actions">
+                {% if accounts_count == 0 %}
+                    <a class="button button-secondary" href="{% url 'account-create' %}">1. Создать счёт</a>
+                {% endif %}
+                {% if categories_count == 0 %}
+                    <a class="button button-secondary" href="{% url 'category-create' %}">2. Создать категорию</a>
+                {% endif %}
+            </div>
+        </section>
+    {% endif %}
+
+    <section class="period-row">
+        <div>
+            <p class="eyebrow">Отчёт за месяц</p>
+            <h2>{{ report_date|date:"F Y" }}</h2>
+        </div>
+        <form class="period-form" method="get">
+            {{ period_form.year }}
+            {{ period_form.month }}
+            <button class="button button-secondary" type="submit">Показать</button>
+        </form>
+        {% if period_form.errors %}
+            <p class="field-error">Выбери корректный месяц и год.</p>
+        {% endif %}
+    </section>
+
+    <section class="summary-grid" aria-label="Итоги за месяц">
+        <article class="summary-card">
+            <span class="summary-label">Доходы</span>
+            <strong class="summary-value">{{ analysis.income_total|floatformat:2 }} ₽</strong>
+        </article>
+        <article class="summary-card">
+            <span class="summary-label">Расходы</span>
+            <strong class="summary-value">{{ analysis.expense_total|floatformat:2 }} ₽</strong>
+        </article>
+        <article class="summary-card summary-highlight">
+            <span class="summary-label">Баланс</span>
+            <strong class="summary-value">{{ analysis.balance|floatformat:2 }} ₽</strong>
+        </article>
+    </section>
+
+    <section class="content-grid">
+        <article class="panel">
+            <div class="panel-heading">
+                <div>
+                    <p class="eyebrow">Контроль расходов</p>
+                    <h2>Категории и лимиты</h2>
+                </div>
+                <a class="text-link" href="{% url 'budget-create' %}">Задать лимит</a>
+            </div>
+            {% if analysis.categories %}
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>Категория</th><th>Потрачено</th><th>Лимит</th><th>Остаток</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for category in analysis.categories %}
+                                <tr>
+                                    <td>{{ category.name }}</td>
+                                    <td>{{ category.actual|floatformat:2 }} ₽</td>
+                                    <td>{% if category.limit != None %}{{ category.limit|floatformat:2 }} ₽{% else %}<span class="muted">Не задан</span>{% endif %}</td>
+                                    <td>
+                                        {% if category.remaining != None %}
+                                            {% if category.is_over_budget %}
+                                                <span class="status status-danger">Превышение {{ category.over_by|floatformat:2 }} ₽</span>
+                                            {% else %}
+                                                <span class="status status-good">{{ category.remaining|floatformat:2 }} ₽</span>
+                                            {% endif %}
+                                        {% else %}
+                                            <a class="text-link" href="{% url 'budget-create' %}">Задать</a>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="empty-state">
+                    <p>За этот месяц расходов пока нет.</p>
+                    <a class="text-link" href="{% url 'transaction-create' %}">Добавить первую операцию</a>
+                </div>
+            {% endif %}
+        </article>
+
+        <article class="panel forecast-panel">
+            <p class="eyebrow">Оценка по истории</p>
+            <h2>Прогноз на {{ analysis.forecast.target_month }}.{{ analysis.forecast.target_year }}</h2>
+            {% if analysis.forecast.available %}
+                <strong class="forecast-value">{{ analysis.forecast.monthly_total|floatformat:2 }} ₽</strong>
+                <p class="muted">Средние расходы по {{ analysis.forecast.source_months|join:", " }}.</p>
+                {% if analysis.forecast.categories %}
+                    <ul class="forecast-list">
+                        {% for category in analysis.forecast.categories %}
+                            <li><span>{{ category.name }}</span><strong>{{ category.monthly_average|floatformat:2 }} ₽</strong></li>
+                        {% endfor %}
+                    </ul>
+                {% endif %}
+            {% else %}
+                <div class="empty-state">
+                    <p>Пока недостаточно истории для прогноза.</p>
+                    <p class="muted">Нужно добавить расходы как минимум за три разных месяца.</p>
+                </div>
+            {% endif %}
+        </article>
+    </section>
+
+    <section class="panel transactions-panel">
+        <div class="panel-heading">
+            <div>
+                <p class="eyebrow">История</p>
+                <h2>Последние операции</h2>
+            </div>
+            <a class="text-link" href="{% url 'transaction-create' %}">Добавить операцию</a>
+        </div>
+        {% if recent_transactions %}
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Дата</th><th>Категория</th><th>Счёт</th><th>Сумма</th></tr></thead>
+                    <tbody>
+                        {% for item in recent_transactions %}
+                            <tr>
+                                <td>{{ item.date|date:"d.m.Y" }}</td>
+                                <td>
+                                    {{ item.category.name }}
+                                    <span class="type-hint">
+                                        {% if item.category.kind == "income" %}Доход{% else %}Расход{% endif %}
+                                    </span>
+                                </td>
+                                <td>{{ item.account.name }}</td>
+                                <td>{{ item.amount|floatformat:2 }} ₽</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="empty-state">
+                <p>Операций ещё нет — добавь первую, чтобы увидеть аналитику.</p>
+                <a class="button button-primary" href="{% url 'transaction-create' %}">Добавить операцию</a>
+            </div>
+        {% endif %}
+    </section>
+{% endblock %}

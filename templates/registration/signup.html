@@ -1,0 +1,16 @@
+{% extends "finance/base.html" %}
+
+{% block title %}Регистрация — Мой бюджет{% endblock %}
+
+{% block content %}
+    <section class="form-card auth-card">
+        <p class="eyebrow">Начни вести бюджет</p>
+        <h1>Создать аккаунт</h1>
+        <form method="post" class="stacked-form">
+            {% csrf_token %}
+            {{ form.as_p }}
+            <button class="button button-primary button-full" type="submit">Зарегистрироваться</button>
+        </form>
+        <p class="auth-switch">Уже есть аккаунт? <a href="{% url 'login' %}">Войти</a></p>
+    </section>
+{% endblock %}

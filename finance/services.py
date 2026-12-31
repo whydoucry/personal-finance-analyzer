@@ -25,6 +25,10 @@ class CategorySpending:
     def is_over_budget(self) -> bool:
         return self.remaining is not None and self.remaining < ZERO
 
+    @property
+    def over_by(self) -> Decimal:
+        return -self.remaining if self.is_over_budget else ZERO
+
 
 @dataclass(frozen=True)
 class CategoryForecast:

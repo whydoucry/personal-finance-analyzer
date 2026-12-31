@@ -1,0 +1,19 @@
+{% extends "finance/base.html" %}
+
+{% block title %}{{ title }} — Мой бюджет{% endblock %}
+
+{% block content %}
+    <section class="form-card">
+        <a class="back-link" href="{% url 'dashboard' %}">← Вернуться к обзору</a>
+        <p class="eyebrow">Личные финансы</p>
+        <h1>{{ title }}</h1>
+        <form method="post" class="stacked-form">
+            {% csrf_token %}
+            {{ form.as_p }}
+            <div class="form-actions">
+                <button class="button button-primary" type="submit">Сохранить</button>
+                <a class="button button-quiet" href="{% url 'dashboard' %}">Отмена</a>
+            </div>
+        </form>
+    </section>
+{% endblock %}
